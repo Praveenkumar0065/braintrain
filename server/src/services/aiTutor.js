@@ -34,35 +34,51 @@ export async function generateLearningAssistance(params, fetchImpl = globalThis.
   const openAiKey = (process.env.OPENAI_API_KEY || '').trim();
 
   if ((provider === 'gemini' || !openAiKey) && geminiKey) {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const primaryModel = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+    const candidateModels = [...new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-2.0-flash'])];
+    let lastError = null;
 
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4 },
-      }),
-    });
+    for (const model of candidateModels) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent`;
 
-    if (res.status === 429) {
-      const err = new Error('Google Gemini rate limit exceeded (HTTP 429). Please retry shortly.');
-      err.statusCode = 429;
-      throw err;
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-goog-api-key': geminiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4 },
+        }),
+      });
+
+      if (res.status === 429) {
+        const err = new Error('Google Gemini rate limit exceeded (HTTP 429). Please retry shortly.');
+        err.statusCode = 429;
+        throw err;
+      }
+      if (res.status === 503 || res.status === 404) {
+        const text = await res.text();
+        lastError = new Error(`Google Gemini unavailable (HTTP ${res.status} on ${model}): ${text.slice(0, 150)}`);
+        lastError.statusCode = res.status;
+        continue;
+      }
+      if (!res.ok) {
+        const text = await res.text();
+        const err = new Error(`Google Gemini API error (HTTP ${res.status}): ${text.slice(0, 200)}`);
+        err.statusCode = 502;
+        throw err;
+      }
+
+      const data = await res.json();
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
+      return { provider: 'gemini', model, configured: true, reply };
     }
-    if (!res.ok) {
-      const text = await res.text();
-      const err = new Error(`Google Gemini API error (HTTP ${res.status}): ${text.slice(0, 200)}`);
-      err.statusCode = 502;
-      throw err;
-    }
 
-    const data = await res.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
-    return { provider: 'gemini', model, configured: true, reply };
+    throw lastError;
   }
 
   if (openAiKey) {
