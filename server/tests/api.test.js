@@ -4,8 +4,8 @@ import request from 'supertest';
 
 import { createApp } from '../src/app.js';
 import { signToken } from '../src/middleware/auth.js';
-import { executeWithJudge0, getSupportedLanguages } from '../src/services/judge0.js';
-import { generateLearningAssistance } from '../src/services/aiTutor.js';
+import { executeCode, getSupportedLanguages } from '../src/services/codeExecutor.js';
+import { generateLearningAssistance, getSupportedAiModes } from '../src/services/aiTutor.js';
 
 const app = createApp();
 
@@ -38,13 +38,11 @@ test('Role-guarded problem creation rejects student role with 403', async () => 
   assert.equal(res.status, 403);
 });
 
-test('Judge0 service reports Execution Unavailable when RapidAPI key is missing', async () => {
-  const prevUrl = process.env.JUDGE0_API_URL;
-  const prevKey = process.env.JUDGE0_API_KEY;
-  process.env.JUDGE0_API_URL = 'https://judge0-ce.p.rapidapi.com';
-  process.env.JUDGE0_API_KEY = '';
+test('[Mock] OnlineCompiler.io reports Execution Unavailable when ONLINECOMPILER_API_KEY is missing', async () => {
+  const prevKey = process.env.ONLINECOMPILER_API_KEY;
+  process.env.ONLINECOMPILER_API_KEY = '';
 
-  const result = await executeWithJudge0({
+  const result = await executeCode({
     language: 'python',
     sourceCode: 'print(42)',
     stdin: '',
@@ -52,67 +50,110 @@ test('Judge0 service reports Execution Unavailable when RapidAPI key is missing'
   });
   assert.equal(result.status, 'Execution Unavailable');
   assert.equal(result.passed, false);
-  assert.match(result.stderr, /JUDGE0_API_KEY/);
+  assert.match(result.stderr, /ONLINECOMPILER_API_KEY/);
 
-  process.env.JUDGE0_API_URL = prevUrl;
-  process.env.JUDGE0_API_KEY = prevKey;
+  process.env.ONLINECOMPILER_API_KEY = prevKey;
 });
 
-test('Judge0 service encodes payload and parses Accepted response', async () => {
-  process.env.JUDGE0_API_URL = 'https://judge0.local';
-  process.env.JUDGE0_API_KEY = '';
+test('[Mock] OnlineCompiler.io executes Python/Java/C/C++ payloads and classifies Accepted, Compilation Error, and 429 Rate Limit', async () => {
+  process.env.ONLINECOMPILER_API_KEY = 'oc-mock-key';
+  assert.deepEqual(getSupportedLanguages(), ['python', 'java', 'c', 'cpp']);
 
-  const mockFetch = async (url, init) => {
-    assert.ok(url.includes('/submissions?base64_encoded=true&wait=true'));
+  const mockAccepted = async (url, init) => {
+    assert.equal(url, 'https://api.onlinecompiler.io/api/run-code-sync/');
+    assert.equal(init.headers.Authorization, 'oc-mock-key');
     const body = JSON.parse(init.body);
-    assert.equal(body.language_id, 71);
+    assert.equal(body.compiler, 'openjdk-25');
+    assert.equal(body.input, 'Alice');
     return {
       ok: true,
+      status: 200,
       json: async () => ({
-        status: { id: 3, description: 'Accepted' },
-        stdout: Buffer.from('0 1\n').toString('base64'),
-        stderr: '',
-        time: '0.025',
+        output: 'Hello, Alice\n',
+        error: '',
+        status: 'success',
+        exit_code: 0,
+        time: '0.120',
+        memory: '32768',
+        time_limit: 30,
+        memory_limit: 512,
       }),
     };
   };
 
-  const result = await executeWithJudge0(
-    { language: 'python', sourceCode: 'print("0 1")', stdin: '2 7\n9', expectedOutput: '0 1' },
-    mockFetch
+  const okRes = await executeCode(
+    { language: 'java', sourceCode: 'class Main {}', stdin: 'Alice', expectedOutput: 'Hello, Alice' },
+    mockAccepted
   );
-  assert.equal(result.status, 'Accepted');
-  assert.equal(result.passed, true);
-  assert.equal(result.stdout, '0 1');
-  assert.equal(result.runtimeMs, 25);
-  assert.ok(getSupportedLanguages().includes('python'));
-});
+  assert.equal(okRes.status, 'Accepted');
+  assert.equal(okRes.passed, true);
+  assert.equal(okRes.runtimeMs, 120);
+  assert.equal(okRes.memoryKb, 32768);
 
-test('AI Tutor returns honest unconfigured guidance when no API key is set, and parses OpenAI response', async () => {
-  const prevOpenAi = process.env.OPENAI_API_KEY;
-  const prevGemini = process.env.GEMINI_API_KEY;
-  process.env.OPENAI_API_KEY = '';
-  process.env.GEMINI_API_KEY = '';
-
-  const offline = await generateLearningAssistance({ mode: 'hint', problemTitle: 'Two Sum' });
-  assert.equal(offline.configured, false);
-  assert.equal(offline.provider, 'unconfigured');
-
-  process.env.OPENAI_API_KEY = 'sk-test-mock';
-  const mockFetch = async () => ({
+  const mockCompileErr = async () => ({
     ok: true,
+    status: 200,
     json: async () => ({
-      choices: [{ message: { content: 'Use a hash map to store seen values.' } }],
+      output: '',
+      error: "Main.java:3: error: ';' expected",
+      status: 'error',
+      exit_code: 1,
     }),
   });
+  const errRes = await executeCode({ language: 'java', sourceCode: 'bad code' }, mockCompileErr);
+  assert.equal(errRes.status, 'Compilation Error');
+  assert.equal(errRes.passed, false);
+
+  const mockRateLimit = async () => ({ ok: false, status: 429, text: async () => 'Too Many Requests' });
+  const rateRes = await executeCode({ language: 'c', sourceCode: 'int main(){}' }, mockRateLimit);
+  assert.equal(rateRes.status, 'Rate Limited');
+  assert.equal(rateRes.passed, false);
+
+  process.env.ONLINECOMPILER_API_KEY = '';
+});
+
+test('[Mock] Gemini AI Tutor returns unconfigured notice without key and parses Gemini response + 429', async () => {
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevOpenAi = process.env.OPENAI_API_KEY;
+  process.env.GEMINI_API_KEY = '';
+  process.env.OPENAI_API_KEY = '';
+
+  assert.ok(getSupportedAiModes().includes('practice_questions'));
+  assert.ok(getSupportedAiModes().includes('debug'));
+
+  const unconf = await generateLearningAssistance({ mode: 'hint', problemTitle: 'Two Sum' });
+  assert.equal(unconf.configured, false);
+  assert.equal(unconf.provider, 'unconfigured');
+
+  process.env.GEMINI_API_KEY = 'gem-mock-key';
+  const mockGeminiOk = async (url) => {
+    assert.ok(url.includes('generativelanguage.googleapis.com'));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: 'Use a hash map for O(n) lookup.' }] } }],
+      }),
+    };
+  };
   const online = await generateLearningAssistance(
     { mode: 'hint', problemTitle: 'Two Sum', language: 'python' },
-    mockFetch
+    mockGeminiOk
   );
   assert.equal(online.configured, true);
-  assert.equal(online.provider, 'openai');
+  assert.equal(online.provider, 'gemini');
   assert.match(online.reply, /hash map/i);
 
-  process.env.OPENAI_API_KEY = prevOpenAi;
+  await assert.rejects(
+    () =>
+      generateLearningAssistance({ mode: 'debug' }, async () => ({
+        ok: false,
+        status: 429,
+        text: async () => 'Quota exceeded',
+      })),
+    /rate limit/i
+  );
+
   process.env.GEMINI_API_KEY = prevGemini;
+  process.env.OPENAI_API_KEY = prevOpenAi;
 });

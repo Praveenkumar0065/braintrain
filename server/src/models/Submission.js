@@ -14,6 +14,7 @@ const submissionSchema = new mongoose.Schema(
         'Runtime Error',
         'Compilation Error',
         'Time Limit Exceeded',
+        'Rate Limited',
         'Execution Unavailable',
       ],
       required: true,

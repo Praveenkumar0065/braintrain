@@ -3,19 +3,30 @@ import { Play, Send, Sparkles, Terminal } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
+const DEFAULT_SNIPPETS = {
+  python: '# Write your Python 3 solution here\nimport sys\n',
+  java: 'import java.util.*;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}\n',
+  c: '#include <stdio.h>\nint main(void) {\n    return 0;\n}\n',
+  cpp: '#include <iostream>\nusing namespace std;\nint main() {\n    return 0;\n}\n',
+};
+
 export default function Practice() {
   const { refreshUser } = useAuth();
   const [problems, setProblems] = useState([]);
   const [selectedSlug, setSelectedSlug] = useState('');
   const [problem, setProblem] = useState(null);
   const [language, setLanguage] = useState('python');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(DEFAULT_SNIPPETS.python);
+  const [customInput, setCustomInput] = useState('');
+  const [useCustomInput, setUseCustomInput] = useState(false);
   const [output, setOutput] = useState(null);
   const [running, setRunning] = useState(false);
 
   const [aiMode, setAiMode] = useState('hint');
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiReply, setAiReply] = useState('');
+  const [aiProvider, setAiProvider] = useState('');
+  const [aiError, setAiError] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
 
   useEffect(() => {
@@ -30,33 +41,39 @@ export default function Practice() {
     if (!selectedSlug) return;
     api.get(`/problems/${selectedSlug}`).then(({ data }) => {
       setProblem(data.problem);
-      const starter = data.problem?.starterCode?.[language] || '';
+      const starter = data.problem?.starterCode?.[language] || DEFAULT_SNIPPETS[language] || '';
       setCode(starter);
       setOutput(null);
       setAiReply('');
+      setAiError('');
     });
   }, [selectedSlug]);
 
   const handleLanguageChange = (newLang) => {
     setLanguage(newLang);
-    if (problem?.starterCode?.[newLang]) {
-      setCode(problem.starterCode[newLang]);
-    }
+    setCode(problem?.starterCode?.[newLang] || DEFAULT_SNIPPETS[newLang] || '');
   };
 
-  const handleRunSample = async () => {
-    if (!problem) return;
+  const handleRun = async () => {
     setRunning(true);
     setOutput(null);
     try {
-      const { data } = await api.post('/submissions/run', {
-        problemId: problem._id,
+      const payload = {
+        problemId: problem?._id,
         language,
         sourceCode: code,
-      });
+      };
+      if (useCustomInput) {
+        payload.customInput = customInput;
+      }
+      const { data } = await api.post('/submissions/run', payload);
       setOutput({ type: 'run', ...data.result });
     } catch (err) {
-      setOutput({ type: 'error', status: 'Error', stderr: err.response?.data?.error || 'Execution failed' });
+      setOutput({
+        type: 'error',
+        status: 'Request Error',
+        stderr: err.response?.data?.error || 'Code execution request failed.',
+      });
     } finally {
       setRunning(false);
     }
@@ -75,26 +92,32 @@ export default function Practice() {
       setOutput({ type: 'submit', ...data.submission });
       await refreshUser();
     } catch (err) {
-      setOutput({ type: 'error', status: 'Error', stderr: err.response?.data?.error || 'Submission failed' });
+      setOutput({
+        type: 'error',
+        status: 'Request Error',
+        stderr: err.response?.data?.error || 'Submission failed.',
+      });
     } finally {
       setRunning(false);
     }
   };
 
   const handleAskAI = async () => {
-    if (!problem) return;
     setAiLoading(true);
+    setAiError('');
     try {
       const { data } = await api.post('/ai/assist', {
         mode: aiMode,
-        problemId: problem._id,
+        problemId: problem?._id,
         language,
         sourceCode: code,
+        errorOutput: output?.stderr || '',
         question: aiQuestion,
       });
       setAiReply(data.reply);
+      setAiProvider(data.provider || '');
     } catch (err) {
-      setAiReply(err.response?.data?.error || 'AI assistant request failed');
+      setAiError(err.response?.data?.error || 'AI assistant request failed');
     } finally {
       setAiLoading(false);
     }
@@ -125,21 +148,21 @@ export default function Practice() {
             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white"
           >
             <option value="python">Python 3</option>
-            <option value="javascript">JavaScript (Node)</option>
             <option value="java">Java</option>
+            <option value="c">C</option>
             <option value="cpp">C++</option>
           </select>
           <button
-            onClick={handleRunSample}
+            onClick={handleRun}
             disabled={running}
             className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
           >
             <Play className="h-4 w-4 text-sky-400" />
-            Run Sample
+            {running ? 'Running...' : 'Run'}
           </button>
           <button
             onClick={handleSubmit}
-            disabled={running}
+            disabled={running || !problem}
             className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
@@ -190,16 +213,19 @@ export default function Practice() {
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
                 <Sparkles className="h-4 w-4 text-indigo-400" />
-                AI Learning Assistant
+                Gemini AI Learning Assistant
               </h2>
               <select
                 value={aiMode}
                 onChange={(e) => setAiMode(e.target.value)}
                 className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
               >
-                <option value="hint">Get Hint</option>
-                <option value="explain">Explain Approach</option>
-                <option value="review">Review My Code</option>
+                <option value="assist">Coding Assistant</option>
+                <option value="explain_code">Explain Code</option>
+                <option value="hint">Generate Hint</option>
+                <option value="debug">Debug Error</option>
+                <option value="concept">Explain Concept</option>
+                <option value="practice_questions">Practice Questions</option>
               </select>
             </div>
             <div className="mt-3 flex gap-2">
@@ -207,7 +233,7 @@ export default function Practice() {
                 type="text"
                 value={aiQuestion}
                 onChange={(e) => setAiQuestion(e.target.value)}
-                placeholder="Ask a specific question (optional)..."
+                placeholder="Ask about a concept, error, or request practice questions..."
                 className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
               />
               <button
@@ -218,8 +244,18 @@ export default function Practice() {
                 {aiLoading ? 'Thinking...' : 'Ask AI'}
               </button>
             </div>
+            {aiError && (
+              <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                {aiError}
+              </div>
+            )}
             {aiReply && (
               <div className="mt-3 whitespace-pre-line rounded-lg border border-indigo-500/20 bg-slate-950 p-3 text-sm text-slate-200">
+                {aiProvider && (
+                  <div className="mb-1 text-[11px] uppercase tracking-wide text-indigo-400">
+                    Provider: {aiProvider}
+                  </div>
+                )}
                 {aiReply}
               </div>
             )}
@@ -231,24 +267,47 @@ export default function Practice() {
             value={code}
             onChange={(e) => setCode(e.target.value)}
             spellCheck={false}
-            className="min-h-[380px] w-full flex-1 rounded-2xl border border-slate-800 bg-slate-950 p-4 font-mono text-sm text-indigo-100 focus:border-indigo-500 focus:outline-none"
+            className="min-h-[340px] w-full flex-1 rounded-2xl border border-slate-800 bg-slate-950 p-4 font-mono text-sm text-indigo-100 focus:border-indigo-500 focus:outline-none"
           />
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-300">
+              <input
+                type="checkbox"
+                checked={useCustomInput}
+                onChange={(e) => setUseCustomInput(e.target.checked)}
+                className="accent-indigo-500"
+              />
+              Use custom standard input (stdin)
+            </label>
+            {useCustomInput && (
+              <textarea
+                rows={3}
+                value={customInput}
+                onChange={(e) => setCustomInput(e.target.value)}
+                placeholder="Enter stdin for your program..."
+                className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 p-2.5 font-mono text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+              />
+            )}
+          </div>
 
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
               <Terminal className="h-4 w-4" />
-              Execution Console
+              Execution Console (OnlineCompiler.io)
             </div>
-            {!output ? (
-              <p className="mt-2 text-sm text-slate-500">Run sample or submit to view Judge0 execution output.</p>
+            {running ? (
+              <p className="mt-2 text-sm text-indigo-300">Executing code in isolated container...</p>
+            ) : !output ? (
+              <p className="mt-2 text-sm text-slate-500">Click Run or Submit to view real program output and metrics.</p>
             ) : (
               <div className="mt-2 space-y-1.5 text-sm">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                       output.status === 'Accepted'
                         ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-amber-500/15 text-amber-300'
+                        : 'bg-rose-500/15 text-rose-300'
                     }`}
                   >
                     {output.status}
@@ -259,6 +318,12 @@ export default function Practice() {
                     </span>
                   )}
                   {output.runtimeMs > 0 && <span className="text-xs text-slate-400">{output.runtimeMs} ms</span>}
+                  {output.memoryKb > 0 && (
+                    <span className="text-xs text-slate-400">{Math.round(output.memoryKb / 1024)} MB</span>
+                  )}
+                  {output.exitCode !== null && output.exitCode !== undefined && (
+                    <span className="text-xs text-slate-400">exit {output.exitCode}</span>
+                  )}
                 </div>
                 {output.stdout && (
                   <pre className="mt-2 rounded bg-slate-950 p-2 text-xs text-emerald-300">{output.stdout}</pre>

@@ -1,18 +1,27 @@
-function buildPrompt({ mode, problemTitle, problemDescription, language, sourceCode, question }) {
-  const modeInstructions = {
-    hint: 'Provide a concise, Socratic hint without giving away the full solution code.',
-    explain: 'Explain the core algorithm, data structures, and time/space complexity for this problem.',
-    review: 'Review the user code for bugs, edge cases, and time/space complexity improvements.',
-  };
-  const instruction = modeInstructions[mode] || modeInstructions.hint;
+const MODE_INSTRUCTIONS = {
+  assist: 'Act as a coding assistant: help the student make progress on their implementation cleanly.',
+  explain_code: 'Explain what the student code does line by line, including time and space complexity.',
+  hint: 'Provide a concise Socratic hint without giving away the complete solution code.',
+  debug: 'Diagnose the bug or compiler/runtime error in the code and explain how to fix it.',
+  concept: 'Explain the requested programming concept clearly with a short, practical example.',
+  practice_questions: 'Generate 3 progressive practice questions (Easy, Medium, Hard) on the topic or problem.',
+};
+
+export function getSupportedAiModes() {
+  return Object.keys(MODE_INSTRUCTIONS);
+}
+
+function buildPrompt({ mode, problemTitle, problemDescription, language, sourceCode, errorOutput, question }) {
+  const instruction = MODE_INSTRUCTIONS[mode] || MODE_INSTRUCTIONS.assist;
   return [
-    `You are BrainTrain AI, a senior software engineering tutor.`,
+    'You are BrainTrain AI, a senior software engineering tutor.',
     `Task: ${instruction}`,
     problemTitle ? `Problem: ${problemTitle}` : '',
     problemDescription ? `Description: ${problemDescription.slice(0, 1200)}` : '',
     language ? `Language: ${language}` : '',
     sourceCode ? `Student Code:\n\`\`\`${language || ''}\n${sourceCode.slice(0, 3000)}\n\`\`\`` : '',
-    question ? `Student Question: ${question}` : '',
+    errorOutput ? `Compiler / Runtime Output:\n\`\`\`\n${errorOutput.slice(0, 1500)}\n\`\`\`` : '',
+    question ? `Student Request / Concept: ${question.slice(0, 800)}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -20,25 +29,40 @@ function buildPrompt({ mode, problemTitle, problemDescription, language, sourceC
 
 export async function generateLearningAssistance(params, fetchImpl = globalThis.fetch) {
   const prompt = buildPrompt(params);
-  const provider = (process.env.AI_PROVIDER || 'openai').toLowerCase();
-  const openAiKey = (process.env.OPENAI_API_KEY || '').trim();
+  const provider = (process.env.AI_PROVIDER || 'gemini').toLowerCase();
   const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const openAiKey = (process.env.OPENAI_API_KEY || '').trim();
 
-  if (provider === 'gemini' && geminiKey) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
+  if ((provider === 'gemini' || !openAiKey) && geminiKey) {
+    const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+
     const res = await fetchImpl(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.4 },
       }),
     });
-    if (!res.ok) {
-      throw new Error(`Gemini API error: HTTP ${res.status}`);
+
+    if (res.status === 429) {
+      const err = new Error('Google Gemini rate limit exceeded (HTTP 429). Please retry shortly.');
+      err.statusCode = 429;
+      throw err;
     }
+    if (!res.ok) {
+      const text = await res.text();
+      const err = new Error(`Google Gemini API error (HTTP ${res.status}): ${text.slice(0, 200)}`);
+      err.statusCode = 502;
+      throw err;
+    }
+
     const data = await res.json();
     const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No response generated.';
-    return { provider: 'gemini', configured: true, reply };
+    return { provider: 'gemini', model, configured: true, reply };
   }
 
   if (openAiKey) {
@@ -58,19 +82,27 @@ export async function generateLearningAssistance(params, fetchImpl = globalThis.
         temperature: 0.4,
       }),
     });
+    if (res.status === 429) {
+      const err = new Error('OpenAI rate limit exceeded (HTTP 429). Please retry shortly.');
+      err.statusCode = 429;
+      throw err;
+    }
     if (!res.ok) {
-      throw new Error(`OpenAI API error: HTTP ${res.status}`);
+      const err = new Error(`OpenAI API error (HTTP ${res.status})`);
+      err.statusCode = 502;
+      throw err;
     }
     const data = await res.json();
     const reply = data?.choices?.[0]?.message?.content || 'No response generated.';
-    return { provider: 'openai', configured: true, reply };
+    return { provider: 'openai', model, configured: true, reply };
   }
 
   return {
     provider: 'unconfigured',
+    model: null,
     configured: false,
     reply:
-      'AI Tutor API key is not configured (set OPENAI_API_KEY or GEMINI_API_KEY in server/.env). ' +
-      'Checklist while offline: (1) Verify base/empty input edge cases, (2) Check time complexity against constraints, and (3) Trace a small example step-by-step.',
+      'Google Gemini API key is not configured (set GEMINI_API_KEY in server/.env). ' +
+      'Get a free key at https://aistudio.google.com/apikey.',
   };
 }

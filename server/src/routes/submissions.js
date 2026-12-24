@@ -3,21 +3,26 @@ import { Problem } from '../models/Problem.js';
 import { Submission } from '../models/Submission.js';
 import { User } from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
-import { executeWithJudge0, getSupportedLanguages } from '../services/judge0.js';
+import { executeCode, getSupportedLanguages } from '../services/codeExecutor.js';
 
 const router = Router();
 
 router.post('/run', requireAuth, async (req, res, next) => {
   try {
     const { problemId, language, sourceCode, customInput } = req.body || {};
-    if (!language || !sourceCode) {
+    if (!language || !sourceCode || typeof sourceCode !== 'string') {
       return res.status(400).json({ error: 'language and sourceCode are required' });
     }
+    if (sourceCode.length > 50000) {
+      return res.status(400).json({ error: 'sourceCode exceeds 50KB limit' });
+    }
     if (!getSupportedLanguages().includes(language)) {
-      return res.status(400).json({ error: `Unsupported language: ${language}` });
+      return res.status(400).json({
+        error: `Unsupported language: ${language}. Supported: ${getSupportedLanguages().join(', ')}`,
+      });
     }
 
-    let stdin = customInput ?? '';
+    let stdin = customInput !== undefined ? String(customInput) : '';
     let expectedOutput;
     if (problemId && customInput === undefined) {
       const problem = await Problem.findById(problemId);
@@ -29,7 +34,7 @@ router.post('/run', requireAuth, async (req, res, next) => {
       }
     }
 
-    const result = await executeWithJudge0({ language, sourceCode, stdin, expectedOutput });
+    const result = await executeCode({ language, sourceCode, stdin, expectedOutput });
     return res.json({ result });
   } catch (err) {
     return next(err);
@@ -39,11 +44,13 @@ router.post('/run', requireAuth, async (req, res, next) => {
 router.post('/submit', requireAuth, async (req, res, next) => {
   try {
     const { problemId, language, sourceCode } = req.body || {};
-    if (!problemId || !language || !sourceCode) {
+    if (!problemId || !language || !sourceCode || typeof sourceCode !== 'string') {
       return res.status(400).json({ error: 'problemId, language, and sourceCode are required' });
     }
     if (!getSupportedLanguages().includes(language)) {
-      return res.status(400).json({ error: `Unsupported language: ${language}` });
+      return res.status(400).json({
+        error: `Unsupported language: ${language}. Supported: ${getSupportedLanguages().join(', ')}`,
+      });
     }
 
     const problem = await Problem.findById(problemId);
@@ -56,7 +63,7 @@ router.post('/submit', requireAuth, async (req, res, next) => {
     let lastStderr = '';
 
     for (const tc of problem.testCases) {
-      const execResult = await executeWithJudge0({
+      const execResult = await executeCode({
         language,
         sourceCode,
         stdin: tc.input,
