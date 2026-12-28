@@ -48,7 +48,9 @@ export default function Navbar() {
                 <Sparkles className="h-3.5 w-3.5" />
                 {user.xp || 0} XP
               </span>
-              <span className="text-sm text-slate-300">{user.name}</span>
+              <span className="text-sm text-slate-300">
+                {user.username ? `@${user.username}` : user.name}
+              </span>
               <button
                 onClick={logout}
                 title="Sign out"
@@ -60,6 +62,9 @@ export default function Navbar() {
           </div>
         ) : (
           <div className="flex items-center gap-2">
+            <Link to="/" className="rounded-lg px-3 py-1.5 text-sm text-slate-300 hover:text-white">
+              Home
+            </Link>
             <Link to="/login" className="rounded-lg px-3 py-1.5 text-sm text-slate-300 hover:text-white">
               Sign in
             </Link>
@@ -67,7 +72,7 @@ export default function Navbar() {
               to="/register"
               className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
             >
-              Get Started
+              Create Account
             </Link>
           </div>
         )}

@@ -7,10 +7,25 @@ const router = Router();
 
 router.post('/register', async (req, res, next) => {
   try {
-    const { name, email, password, role } = req.body || {};
+    const { name, username, email, password, role } = req.body || {};
     if (!name || typeof name !== 'string' || name.trim().length < 2) {
       return res.status(400).json({ error: 'Name must be at least 2 characters' });
     }
+
+    let normalizedUsername;
+    if (username !== undefined && username !== null && String(username).trim() !== '') {
+      normalizedUsername = String(username).toLowerCase().trim();
+      if (!/^[a-z0-9_.-]{3,30}$/.test(normalizedUsername)) {
+        return res.status(400).json({
+          error: 'Username must be 3-30 characters (letters, numbers, _, ., -)',
+        });
+      }
+      const existingUsername = await User.findOne({ username: normalizedUsername });
+      if (existingUsername) {
+        return res.status(409).json({ error: 'Username is already taken' });
+      }
+    }
+
     if (!email || typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ error: 'Valid email is required' });
     }
@@ -26,12 +41,16 @@ router.post('/register', async (req, res, next) => {
 
     const safeRole = role === 'instructor' ? 'instructor' : 'student';
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await User.create({
+    const userPayload = {
       name: name.trim(),
       email: normalizedEmail,
       passwordHash,
       role: safeRole,
-    });
+    };
+    if (normalizedUsername) {
+      userPayload.username = normalizedUsername;
+    }
+    const user = await User.create(userPayload);
 
     const token = signToken(user);
     return res.status(201).json({ token, user: user.toSafeJSON() });
@@ -42,12 +61,15 @@ router.post('/register', async (req, res, next) => {
 
 router.post('/login', async (req, res, next) => {
   try {
-    const { email, password } = req.body || {};
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    const { identifier, username, email, password } = req.body || {};
+    const rawLogin = String(identifier || username || email || '').toLowerCase().trim();
+    if (!rawLogin || !password) {
+      return res.status(400).json({ error: 'Username or email and password are required' });
     }
 
-    const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+    const user = await User.findOne({
+      $or: [{ email: rawLogin }, { username: rawLogin }],
+    });
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }

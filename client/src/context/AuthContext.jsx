@@ -29,15 +29,15 @@ export function AuthProvider({ children }) {
     refreshUser();
   }, []);
 
-  const login = async (email, password) => {
-    const { data } = await api.post('/auth/login', { email, password });
+  const login = async (identifier, password) => {
+    const { data } = await api.post('/auth/login', { identifier, password });
     localStorage.setItem('braintrain_token', data.token);
     setUser(data.user);
     return data.user;
   };
 
-  const register = async (name, email, password, role = 'student') => {
-    const { data } = await api.post('/auth/register', { name, email, password, role });
+  const register = async (name, username, email, password, role = 'student') => {
+    const { data } = await api.post('/auth/register', { name, username, email, password, role });
     localStorage.setItem('braintrain_token', data.token);
     setUser(data.user);
     return data.user;

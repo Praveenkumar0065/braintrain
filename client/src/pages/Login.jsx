@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -15,7 +15,7 @@ export default function Login() {
     setError('');
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(identifier, password);
       navigate('/dashboard');
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed');
@@ -27,7 +27,7 @@ export default function Login() {
   return (
     <div className="mx-auto mt-16 max-w-md rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
       <h1 className="text-2xl font-bold text-white">Welcome back to BrainTrain</h1>
-      <p className="mt-1 text-sm text-slate-400">Sign in to continue your coding & AI learning track.</p>
+      <p className="mt-1 text-sm text-slate-400">Sign in with your username or email and password.</p>
 
       {error && (
         <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
@@ -37,14 +37,14 @@ export default function Login() {
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-4">
         <div>
-          <label className="block text-sm font-medium text-slate-300">Email</label>
+          <label className="block text-sm font-medium text-slate-300">Username or Email</label>
           <input
-            type="email"
+            type="text"
             required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-            placeholder="you@example.com"
+            placeholder="praveen_dev or you@example.com"
           />
         </div>
         <div>

@@ -12,10 +12,25 @@ import aiRoutes from './routes/ai.js';
 export function createApp() {
   const app = express();
 
+  const configuredOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   app.use(helmet());
   app.use(
     cors({
-      origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+      origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        if (
+          configuredOrigins.includes(origin) ||
+          origin === 'http://localhost:5173' ||
+          /^https:\/\/braintrain[a-z0-9-]*\.vercel\.app$/.test(origin)
+        ) {
+          return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
+      },
       credentials: true,
     })
   );
