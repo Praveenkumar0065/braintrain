@@ -60,7 +60,7 @@ export async function generateLearningAssistance(params, fetchImpl = globalThis.
         err.statusCode = 429;
         throw err;
       }
-      if (res.status === 503 || res.status === 404) {
+      if (res.status === 500 || res.status === 502 || res.status === 503 || res.status === 404) {
         const text = await res.text();
         lastError = new Error(`Google Gemini unavailable (HTTP ${res.status} on ${model}): ${text.slice(0, 150)}`);
         lastError.statusCode = res.status;
