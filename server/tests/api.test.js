@@ -6,6 +6,13 @@ import { createApp } from '../src/app.js';
 import { signToken } from '../src/middleware/auth.js';
 import { executeCode, getSupportedLanguages } from '../src/services/codeExecutor.js';
 import { generateLearningAssistance, getSupportedAiModes } from '../src/services/aiTutor.js';
+import {
+  DATASET_REGISTRY,
+  importNormalizedProblems,
+  normalizeProblemRecord,
+  parseCsv,
+  parseJsonOrJsonl,
+} from '../src/services/problemImporter.js';
 
 const app = createApp();
 
@@ -156,4 +163,72 @@ test('[Mock] Gemini AI Tutor returns unconfigured notice without key and parses 
 
   process.env.GEMINI_API_KEY = prevGemini;
   process.env.OPENAI_API_KEY = prevOpenAi;
+});
+
+test('Dataset importer parses CSV/JSONL, validates fields, enforces licensing, and detects duplicates', async () => {
+  const csv = [
+    'title,description,difficulty,tags,input,expectedOutput',
+    '"Sum Two Numbers","Read two integers and print their sum.",Easy,"math,implementation","2 3","5"',
+    '"Sum Two Numbers","Read two integers and print their sum.",Easy,"math,implementation","2 3","5"',
+  ].join('\n');
+
+  const csvRows = parseCsv(csv);
+  assert.equal(csvRows.length, 2);
+
+  const summary = await importNormalizedProblems(csvRows, DATASET_REGISTRY.custom_upload);
+  assert.equal(summary.importedCount, 1);
+  assert.equal(summary.skippedDuplicates, 1);
+  assert.equal(summary.invalidCount, 0);
+
+  const jsonl = [
+    JSON.stringify({
+      problem_id: 101,
+      question: 'Print Square\nGiven N, print N*N.',
+      difficulty: 'introductory',
+      input_output: JSON.stringify({ inputs: ['4', '5'], outputs: ['16', '25'] }),
+      url: 'https://huggingface.co/datasets/codeparrot/apps',
+    }),
+    JSON.stringify({
+      title: 'Blocked LeetCode',
+      description: 'Should be rejected due to copyright restriction.',
+      sourceUrl: 'https://leetcode.com/problems/two-sum/',
+    }),
+  ].join('\n');
+
+  const jsonlRows = parseJsonOrJsonl(jsonl);
+  assert.equal(jsonlRows.length, 2);
+
+  const appsNorm = normalizeProblemRecord(jsonlRows[0], DATASET_REGISTRY.apps);
+  assert.equal(appsNorm.valid, true);
+  assert.equal(appsNorm.problem.difficulty, 'Easy');
+  assert.equal(appsNorm.problem.testCases.length, 2);
+  assert.equal(appsNorm.problem.source.licenseName, 'MIT License');
+
+  const blockedNorm = normalizeProblemRecord(jsonlRows[1], DATASET_REGISTRY.custom_upload);
+  assert.equal(blockedNorm.valid, false);
+  assert.match(blockedNorm.error, /LeetCode/i);
+
+  const cfNorm = normalizeProblemRecord(
+    {
+      contestId: 1900,
+      index: 'A',
+      name: 'Cover in Water',
+      rating: 800,
+      tags: ['greedy', 'implementation'],
+      testCases: [{ input: '1', expectedOutput: '1' }],
+    },
+    DATASET_REGISTRY.codeforces
+  );
+  assert.equal(cfNorm.valid, true);
+  assert.equal(cfNorm.problem.difficulty, 'Easy');
+  assert.equal(cfNorm.problem.testCases.length, 0);
+  assert.match(cfNorm.problem.source.sourceUrl, /codeforces\.com\/problemset\/problem\/1900\/A/);
+});
+
+test('Admin endpoints reject student role with 403', async () => {
+  const studentToken = signToken({ _id: '507f1f77bcf86cd799439011', role: 'student', email: 's@test.com' });
+  const res = await request(app)
+    .get('/api/admin/sources')
+    .set('Authorization', `Bearer ${studentToken}`);
+  assert.equal(res.status, 403);
 });

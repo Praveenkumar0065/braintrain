@@ -8,6 +8,7 @@ import moduleRoutes from './routes/modules.js';
 import problemRoutes from './routes/problems.js';
 import submissionRoutes from './routes/submissions.js';
 import aiRoutes from './routes/ai.js';
+import adminRoutes from './routes/admin.js';
 
 export function createApp() {
   const app = express();
@@ -54,6 +55,7 @@ export function createApp() {
   app.use('/api/problems', problemRoutes);
   app.use('/api/submissions', submissionRoutes);
   app.use('/api/ai', aiRoutes);
+  app.use('/api/admin', adminRoutes);
 
   app.use((err, _req, res, _next) => {
     const status = err.statusCode || 500;

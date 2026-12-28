@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Brain, BookOpen, Code2, LayoutDashboard, LogOut, Sparkles, Flame } from 'lucide-react';
+import { Brain, BookOpen, Code2, LayoutDashboard, LogOut, Shield, Sparkles, Flame } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
@@ -37,6 +37,8 @@ export default function Navbar() {
               {navLink('/dashboard', 'Dashboard', LayoutDashboard)}
               {navLink('/modules', 'Modules', BookOpen)}
               {navLink('/practice', 'Practice', Code2)}
+              {(user.role === 'admin' || user.role === 'instructor') &&
+                navLink('/admin', 'Admin', Shield)}
             </nav>
 
             <div className="ml-2 hidden items-center gap-3 border-l border-slate-800 pl-3 sm:flex">

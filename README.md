@@ -6,7 +6,11 @@ A full-stack educational platform built with **React, Vite, Tailwind CSS, Node.j
 - **Authentication & Role-Based Access**: JWT-based registration/login with `bcryptjs` password hashing (`student`, `instructor`, `admin` roles).
 - **Student Dashboard**: Tracks XP, study streak, completed learning modules, solved coding problems, and recent submissions.
 - **Learning Modules**: Categorized interactive lessons (`Data Structures`, `Algorithms`) with code snippets and completion tracking (`+50 XP`).
-- **Online Code Execution (`OnlineCompiler.io` Free Plan)**: Supports **Python 3 (`python-3.14`)**, **Java (`openjdk-25`)**, **C (`gcc-15`)**, and **C++ (`g++-15`)** with custom `stdin`, real stdout, compilation/runtime error reporting, execution time, and memory usage.
+- **Coding Problem Management System**:
+  - Searchable problem bank with **Easy / Medium / Hard**, **Topic/Tag**, **Source**, and **Solved / Attempted** filters.
+  - Multi-source dataset import pipeline supporting **CSV, JSON, and JSONL** with provenance, licensing, validation, and duplicate detection.
+  - **Admin Studio (`/admin`)** for `instructor`/`admin` accounts to upload datasets, trigger remote subset imports, author/edit problems and hidden test cases, review licenses, and deduplicate records.
+- **Online Code Execution (`OnlineCompiler.io` Free Plan)**: Supports **Python 3 (`python-3.14`)**, **Java (`openjdk-25`)**, **C (`gcc-15`)**, and **C++ (`g++-15`)** with custom `stdin`, real stdout, compilation/runtime/TLE/Wrong Answer evaluation, and hidden test-case protection.
 - **Google Gemini AI Learning Assistant**: Primary AI provider supporting `Coding Assistant`, `Explain Code`, `Generate Hint`, `Debug Error`, `Explain Concept`, and `Practice Questions` modes.
 - **Security**: Backend-only API keys via environment variables, `.env.example`, Express rate limiting, Helmet headers, and input size/language validation.
 
@@ -72,6 +76,23 @@ npm run dev
 ## Deployment Configuration
 - **Frontend (Vercel)**: Root directory `client`, build command `npm run build`, output directory `dist`. Set `VITE_API_URL` to your Render backend URL + `/api`.
 - **Backend (Render)**: Root directory `server`, build command `npm install`, start command `npm start`. Set `MONGODB_URI`, `JWT_SECRET`, `CLIENT_ORIGIN`, `ONLINECOMPILER_API_KEY`, and `GEMINI_API_KEY` in Render Environment Variables.
+
+## Dataset Sources, Attribution & Licensing
+
+BrainTrain imports a manageable subset (100–150 problems) from open, properly attributed sources without committing large dataset dumps or scraping restricted platforms:
+
+| Source | URL | License | Test-Case Policy |
+|---|---|---|---|
+| **APPS** | [codeparrot/apps](https://huggingface.co/datasets/codeparrot/apps) | MIT License | Public & hidden stdin/stdout test cases imported with attribution |
+| **TACO** | [BAAI/TACO](https://huggingface.co/datasets/BAAI/TACO) | MIT License | Public & hidden stdin/stdout test cases imported with attribution |
+| **CodeContests** | [google-deepmind/code_contests](https://github.com/google-deepmind/code_contests) | Apache-2.0 | Public & private test cases imported with attribution |
+| **Codeforces API** | [codeforces.com/apiHelp](https://codeforces.com/apiHelp) | Public API Metadata | Imports metadata, tags, rating, and canonical links only; no scraping or unauthorized test-case redistribution |
+
+Import an initial subset into MongoDB:
+```bash
+cd server
+npm run import:datasets
+```
 
 ## Known Limitations
 - Live code execution requires `ONLINECOMPILER_API_KEY`, and live AI assistance requires `GEMINI_API_KEY` in `server/.env`. Without these keys, execution returns `Execution Unavailable` and the AI assistant returns an explicit unconfigured notice.

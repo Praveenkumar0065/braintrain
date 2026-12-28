@@ -22,6 +22,7 @@ const submissionSchema = new mongoose.Schema(
     passedTests: { type: Number, default: 0 },
     totalTests: { type: Number, default: 0 },
     runtimeMs: { type: Number, default: 0 },
+    memoryKb: { type: Number, default: 0 },
     stdout: { type: String, default: '' },
     stderr: { type: String, default: '' },
   },
