@@ -73,6 +73,16 @@ npm install
 npm run dev
 ```
 
+## Live Deployment & Verification
+- **Frontend (Vercel)**: [https://braintrain-blond.vercel.app](https://braintrain-blond.vercel.app)
+- **Backend API (Render)**: [https://braintrain-api.onrender.com](https://braintrain-api.onrender.com) (`GET /api/health`)
+- **Database**: MongoDB Atlas (123 seeded & imported coding problems across Seed, APPS, CodeContests, and Codeforces).
+- **Verified Live Capabilities**:
+  - User registration, username/email JWT login, and role-based Admin Studio access (`403` for students, `200`/`201` for instructors/admins).
+  - Problem search, difficulty/topic/source filters, pagination, and hidden test-case protection.
+  - Real code execution via OnlineCompiler.io (`Accepted`, `Wrong Answer`, `Compilation Error`, `Runtime Error`) for Python and Java, plus MongoDB submission/XP persistence.
+  - Live Google Gemini AI tutoring (`gemini-3.5-flash-lite`) and Helmet/CORS/rate-limit security headers.
+
 ## Deployment Configuration
 - **Frontend (Vercel)**: Root directory `client`, build command `npm run build`, output directory `dist`. Set `VITE_API_URL` to your Render backend URL + `/api`.
 - **Backend (Render)**: Root directory `server`, build command `npm install`, start command `npm start`. Set `MONGODB_URI`, `JWT_SECRET`, `CLIENT_ORIGIN`, `ONLINECOMPILER_API_KEY`, and `GEMINI_API_KEY` in Render Environment Variables.
